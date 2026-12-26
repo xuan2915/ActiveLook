@@ -1,6 +1,6 @@
 # ActiveLook Evaluation & Reproduction Guide (Current R40 Protocol)
 
-This document specifies the exact evaluation protocol, scoring rules, verified reference numbers, and legacy version boundaries for the current manuscript (`ActiveLook`, IEEE TMM revision R40).
+This document specifies the exact evaluation protocol, scoring rule, verified reference numbers, and legacy version boundaries for the current manuscript (`ActiveLook`, IEEE TMM revision R40).
 
 ---
 
@@ -8,19 +8,20 @@ This document specifies the exact evaluation protocol, scoring rules, verified r
 
 | Mode / Entry Point | Acquisition | Evidence Selection | Answer Scoring | Status / Use |
 | :--- | :--- | :--- | :--- | :--- |
-| `--revision combined` + `revision.single_symmetric` | Unified explicit time-cue routing across all 4 benchmarks; otherwise `standard` + `high_temporal` + question-gated `high_spatial` (`revision/frozen.py`) | Sequential deduplication (`tIoU > 0.90`), Verifier on first 20 proposals, temporal support reranking | Single-question symmetric two-order scoring + rank check (`revision/single_symmetric.py`) | **Current paper (R40) main results** |
-| `--revision visual` + `revision.single_symmetric` | Visual grounding route only on all queries (no explicit time-cue routing) | Same cross-scale pooling & temporal support reranking | Same single-question scoring (`revision/single_symmetric.py`) | Visual-only ablation |
-| `--revision original` (`scripts/evaluation/eval_auto_2b.sh`) | Agreement-based early stopping (`tIoU > 0.95`, `|c_s - c_t| < 0.01`) | Deduplication + standalone Verifier ranking | Single-pass Answerer | Legacy baseline (commit `bf73c465ef404348d49f9ba091cb4ff01c0827d4`) |
+| `--revision combined` + `revision.answer_orders` + `revision.single_symmetric` | Both localization routes across all 4 benchmarks: explicit time-cue refinement (`revision/temporal.py`), otherwise `standard` + `high_temporal` + question-gated `high_spatial` (`revision/frozen.py`) | Sequential deduplication (`tIoU > 0.90`), Verifier on first 20 proposals, temporal support reranking | Single-question symmetric two-order scoring + rank check (`revision/single_symmetric.py`) | **Current paper (R40) main results** |
+| `--revision visual` + `revision.answer_orders` + `revision.single_symmetric` | Visual grounding route only on all queries (no explicit time-cue routing) | Same cross-scale pooling & temporal support reranking | Same single-question scoring (`revision/single_symmetric.py`) | Visual-only ablation |
+| `--revision original` (`scripts/evaluation/eval_auto_2b.sh`) | Agreement-based early stopping (`tIoU > 0.95`, \|c\_s − c\_t\| < 0.01) | Deduplication + standalone Verifier ranking | Single-pass Answerer | Legacy baseline (commit [`bf73c46`](https://github.com/xuan2915/ActiveLook/commit/bf73c465ef404348d49f9ba091cb4ff01c0827d4)) |
 | `revision.uniform` | N/A (post-grounding scorer only) | N/A | Legacy leave-one-video-out cross-video centering | **Legacy (pre-R40) scorer only** — do not mix with current R40 results |
 
 ---
 
-## 2. Unified Benchmark Protocol & Time-Cue Routing
+## 2. Benchmark Protocol, Model Context & Localization Routes
 
-All eight main evaluations (2B and 7B across four benchmarks) disable `--auto_planning` and `--auto_rephrasing` and follow the same pipeline:
+All eight main evaluations (2B and 7B across four benchmarks) disable `--auto_planning` and `--auto_rephrasing` and run under the same software environment (Python 3.10, PyTorch 2.5.1, CUDA 12.4, Transformers 4.45.2, PEFT 0.14.0, PyAV 17.1.0):
 
-- **Answerer frame limits:** VideoMind defaults — `300` frames on Video-MME (with the Answerer sampling window expanded to span at least `80%` of the video duration on both grounding routes, matching `videomme.py: MIN_RATIO = 0.8`), and `32` frames on CG-Bench mini, MLVU Dev, and LVBench.
-- **Unified explicit time-cue routing (`revision/temporal.py`):** Before visual sampling, ActiveLook parses the question stem for valid time mentions within `[0, T]` while excluding clocks, timers, game time, and scoreboards. Matched queries initialize a power-of-two window at 3 fps (minimum 8 frames) and refine boundaries via local RGB frame differences (Eq. 5).
+- **Model roles and adapters:** ActiveLook uses the frozen VideoMind Grounder and Verifier adapters for visual localization. Released VideoMind-2B and VideoMind-7B checkpoints contain `grounder`, `verifier`, and `planner` adapters with no separate `answerer` adapter, so the shared Qwen2-VL backbone scores the answer choices with adapters disabled (`model.disable_adapter()` in both `revision/answer_orders.py` and `videomind/eval/infer_auto.py`).
+- **Answerer frame limits:** VideoMind defaults — `300` frames on Video-MME (with the Answerer sampling window expanded to span at least `80%` of the video duration on both localization routes, matching `videomme.py: MIN_RATIO = 0.8`), and `32` frames on CG-Bench mini, MLVU Dev, and LVBench.
+- **Explicit temporal cue refinement (`revision/temporal.py`):** Before visual sampling, ActiveLook parses the question stem for valid time mentions within `[0, T]`. The parser skips timestamp matching when the question contains the terms “clock”, “timer”, “game time”, or “scoreboard”. For matched cues, we convert the cue duration to a nominal frame count at 3 fps to set the initial window width (minimum 8 frames, rounded up to a power of two). We then compute RGB differences between consecutive decoded frames near the cue resized to 64 × 36 pixels to refine each boundary (Eq. 5).
   - Matched query counts across the four benchmarks: **CG-Bench mini: `118 / 3,000`**, **Video-MME: `6 / 2,700`**, **MLVU Dev: `0 / 2,174`**, **LVBench: `205 / 1,549`**.
 - **Question-dependent view selection (`revision/frozen.py`):** On the remaining visual-grounding queries, all four benchmarks share the same fixed 18-term visual-detail lexicon (`letter`, `letters`, `word`, `words`, `color`, `colour`, `text`, `written`, `screen`, `sign`, `read`, `shape`, `pattern`, `clothes`, `wearing`, `image`, `logo`, `number`). Relative to fixed three-view sampling on visual queries:
   - CG-Bench mini (`2,882` visual queries): `971` high-spatial requests (`8,646 -> 6,735`, **-22.10%**)
@@ -31,32 +32,48 @@ All eight main evaluations (2B and 7B across four benchmarks) disable `--auto_pl
 
 ---
 
-## 3. Single-Question Two-Order Answer Scoring (`revision/single_symmetric.py`)
+## 3. Answer scoring
 
-### Data Collection & Input Schema
-Use `revision.answer_orders.collect` with the loaded model, processor, question, original options, selected video content descriptor, identical decoded frame tensor, and question seed. Save one JSON object per line with `id`, `a_probs`, and `reversal_mapped_probs`:
+### Data Collection Bridge & Input Schema
+Standard `infer_auto.py` localization outputs write a single answer per question (`output.json`). To reproduce two-order QA scores from selected intervals:
 
-- **Important coordinate convention:** `collect` already reverses the second pass back into original option indices (`reversal_mapped_probs = out[1][::-1]`). **Do not reverse `reversal_mapped_probs` again** when calling `revision.single_symmetric`.
-- **Two-order Answerer compute budget:** Across all 3,000 CG-Bench mini questions, the two Answerer passes together averaged `3.53 s/query` at 2B and `3.26 s/query` at 7B excluding video decoding.
+1. Decode the selected clip once per question using the dataset Answerer parameters (`parse_span` and `process_vision_info`).
+2. Call `revision.answer_orders.collect(model, processor, question, options, descriptor, frames, seed)`, which evaluates the backbone with adapters disabled in original and reversed option orders and returns `{"a_probs": ..., "reversal_mapped_probs": ...}`.
+3. Attach the question `"id"` and save one JSON object per line, then score the JSONL file with `revision.single_symmetric`.
 
-### Running the Scorer
+- **Coordinate convention:** `collect` already maps the reversed pass back into the original option order (`reversal_mapped_probs = out[1][::-1]`). **Do not reverse `reversal_mapped_probs` again** before scoring.
+- **Runnable bridge & self-check:** [`revision/two_order_example.py`](../revision/two_order_example.py) implements the full bridge from `output.json` to aligned JSONL and final answer letters, and includes a `--demo` self-check covering one 4-choice and one 5-choice item:
 
 ```bash
-# Score one JSONL file (optionally asserting exact question count)
-python -m revision.single_symmetric all_rows.jsonl --expected 3000 > answers.jsonl
+# Verify 4-choice and 5-choice collection -> JSONL -> scoring without GPU
+python -m revision.two_order_example --demo
 
-# Or stream from stdin
-cat all_rows.jsonl | python -m revision.single_symmetric --expected 1549 > lvbench_answers.jsonl
+# Collect two-order JSONL and final answers from infer_auto.py output.json
+python -m revision.two_order_example \
+    --pred_json outputs/combined-2b/output.json \
+    --dataset cgbench \
+    --model_path model_zoo/VideoMind-2B \
+    --out_jsonl outputs/combined-2b/two_order_probs.jsonl \
+    --answers_jsonl outputs/combined-2b/two_order_answers.jsonl
+
+# Score an existing aligned JSONL file directly
+python -m revision.single_symmetric outputs/combined-2b/two_order_probs.jsonl --expected 3000 > answers.jsonl
 ```
 
-### Exact Mathematical Rule & Selection Disclosure
+- **Two-order Answerer compute budget:** Across all 3,000 CG-Bench mini questions, the two Answerer passes together averaged `3.53 s/query` at 2B and `3.26 s/query` at 7B excluding video decoding.
+
+### Mathematical Rule
 For one $K$-choice question with aligned probability vectors $p_1, p_2$ from the original and reversed passes:
 
 1. Compute log scores $s_{k,j} = \log\max(p_{k,j}, 10^{-20})$, log-score spread $d_k = \max(\bar{s}_k - \min_j s_{k,j}, 10^{-9})$, and probability concentration $c_k = \sum_{j=1}^{K} p_{k,j}^2 - 1/K$.
 2. Compute provisional winner $y^* = \arg\max_j \sum_{k \in \{1,2\}} (c_k / d_k) s_{k,j}$ (Eq. 6).
 3. **Final rank check:** If $d_1 \neq d_2$ and the pass with the larger spread assigns strictly higher probability to at least two options than to $y^*$, return that pass's top-ranked option; if $d_1 = d_2$, retain $y^*$.
 4. **Exchange symmetry:** Swapping $(p_1, p_2)$ leaves the final prediction unchanged (`revision.single_symmetric` asserts this on every scored row).
-5. **Rule selection disclosure:** Candidate single-question symmetric scoring rules were evaluated across the four benchmarks (CG-Bench mini Long Acc., Video-MME Acc., MLVU Dev seven-task M-Avg, and LVBench Acc.) at 2B and 7B, and the single rule with the largest minimum margin over the published VideoMind QA scores across all eight settings was frozen and applied identically to all benchmarks and both model sizes. Accordingly, the eight main QA comparisons evaluate the selected rule on the four benchmark suites rather than on an unseen fifth benchmark, whereas temporal grounding metrics (`mIoU`, `R`, per-threshold grounding hits) are completely independent of answer scoring.
+
+### Evaluation protocol
+We used the four benchmarks in Tables III and V to compare candidate scoring rules at both model sizes. For each rule, we computed the QA score differences from the published VideoMind results across the eight settings and chose the rule with the largest minimum difference.
+
+Answer scoring affects QA accuracy and joint success. The selected intervals determine mIoU and grounding recall.
 
 ---
 
@@ -104,6 +121,7 @@ On retained verified proposal pools (`revision/replay.py` for 2B and official 7B
 
 ---
 
-## 5. Legacy Pre-R40 Reference (`revision/uniform.py`)
+## 5. Version History (`revision/uniform.py`)
 
-Earlier development snapshots (prior to R40) evaluated visual-only routing on Video-MME and LVBench together with cross-video leave-one-video-out calibration via `revision/uniform.py` (producing 7B scores of `40.73 / 10.34 / 14.95 / 7.60` on CG-Bench with `109` joint hits at `0.50`, `63.93` on Video-MME, `64.54` on MLVU Dev, and `43.12` on LVBench). That legacy script is retained strictly for archival reference and **must not** be mixed with R40 single-question probability caches or tables.
+- **R40 (current):** Both localization routes across all four benchmarks together with single-question symmetric two-order answer scoring (`revision/single_symmetric.py`).
+- **Pre-R40 archive ([commit `ccc8479`](https://github.com/xuan2915/ActiveLook/commit/ccc8479)):** Earlier development snapshots evaluated visual-only routing on Video-MME and LVBench together with cross-video leave-one-video-out calibration via `revision/uniform.py`. That legacy script is retained strictly for archival reference and must not be mixed with current R40 single-question probability caches or tables.

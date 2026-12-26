@@ -45,6 +45,17 @@ class RevisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             choose([0.5, 0.2], [0.5, 0.5])
 
+    def test_two_order_bridge_four_and_five_choices(self):
+        from revision.two_order_example import run_demo
+        results = run_demo()
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["record"]["id"], "demo_4choice")
+        self.assertEqual(len(results[0]["record"]["a_probs"]), 4)
+        self.assertEqual(results[0]["answer"], "B")
+        self.assertEqual(results[1]["record"]["id"], "demo_5choice")
+        self.assertEqual(len(results[1]["record"]["a_probs"]), 5)
+        self.assertEqual(results[1]["answer"], "D")
+
 
 if __name__ == '__main__':
     unittest.main()
