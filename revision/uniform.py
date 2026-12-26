@@ -1,3 +1,9 @@
+"""Legacy (pre-R40) leave-one-video-out two-order calibration scorer.
+
+Kept strictly for historical reference against earlier development snapshots.
+For the current paper (Section III-E, single-question symmetric two-order scoring
+without cross-video statistics), use ``revision.single_symmetric`` instead.
+"""
 from collections import defaultdict
 import numpy as np
 def predict(rows):

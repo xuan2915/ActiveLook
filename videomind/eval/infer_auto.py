@@ -38,8 +38,6 @@ def parse_args():
     args = parser.parse_args()
     if args.revision != 'original' and (args.auto_planning or args.auto_rephrasing):
         parser.error('Revision requires the original question without Planner changes')
-    if args.revision == 'combined' and args.dataset != 'cgbench':
-        parser.error('The time-assisted protocol is defined for cgbench only')
     return args
 
 

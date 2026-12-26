@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/Under%20Review-orange">
 </p>
 
-> **TL;DR:** We reformulate long-video temporal grounding as a *query-guided progressive multi-scale perception process* on top of a pretrained Chain-of-LoRA agent, deciding before sampling when to acquire a high-resolution view and selecting temporal evidence through Verifier-weighted temporal support—with no additional backbone training.
+> **TL;DR:** We reformulate long-video temporal grounding as a *query-guided progressive multi-scale inference framework* built on frozen VideoMind role adapters, deciding before decoding when to invoke a high-spatial view and reranking verified proposals by Verifier-weighted temporal support with no additional backbone training.
 
 ---
 
@@ -15,73 +15,73 @@
 
 **ActiveLook** is a training-free long-video reasoning framework built on top of [VideoMind](https://github.com/yeliudev/VideoMind) that addresses two core limitations in existing long-form video temporal grounding (TG) pipelines:
 
-1. **Fixed single-scale visual input** — a single frame-sampling rate and spatial resolution cannot simultaneously capture brief transient actions and fine-grained visual details (such as labels, text, or clothing color) in long videos.
-2. **Unselective multi-view overhead & noisy candidate ranking** — uniformly running high-resolution passes for every query wastes computation, while ranking proposals by isolated scores alone ignores temporal consensus across complementary views.
+1. **Fixed single-scale visual input** — a single frame-sampling rate and spatial resolution cannot simultaneously capture brief transient actions and fine spatial details (such as text, signage, or clothing color), while running high-spatial sampling for every query adds visual computation even for motion-focused questions.
+2. **Isolated verification scoring** — ranking candidate proposals by standalone semantic verification scores often favors overly wide spans mixed with unrelated frames over compact intervals of the target event.
 
 ActiveLook introduces:
 
-- 🎯 **Question-Gated View Selection** — evaluates visual-detail cues in the question stem *before* constructing visual inputs, activating the high-spatial view strictly on demand while skipping redundant high-resolution passes on action-oriented queries.
-- 🔬 **Progressive Multi-Scale Grounding** — combines complementary `standard`, `high_temporal`, and question-gated `high_spatial` views (plus explicit-time boundary refinement on CG-Bench when valid video timestamps appear in the question).
-- 🔀 **Cross-Scale Pooling & Temporal Support Reranking** — pools top proposals across executed views, deduplicates overlapping spans, verifies shortlisted clips, and selects the proposal best supported by a Verifier-weighted temporal consensus window while preserving its exact boundaries.
-- ⚡ **Training-Free Chain-of-LoRA Efficiency** — reuses the frozen Qwen2-VL backbone and pretrained VideoMind role adapters (Grounder, Verifier, Answerer) with zero extra training, paired with two-order answer calibration across benchmarks.
+- 🎯 **Pre-Sampling Question-Dependent View Selection** — checks visual-detail terms in the question stem *before* video decoding, invoking the high-spatial view only on a match while skipping redundant high-resolution decoding and encoding otherwise.
+- 🔬 **Progressive Multi-Scale Grounding & Unified Time-Cue Refinement** — combines complementary `standard`, `high_temporal`, and question-gated `high_spatial` views on the visual grounding route, and refines local frame-difference boundaries when a question specifies a valid explicit video timestamp.
+- 🔀 **Cross-Scale Pooling & Temporal Support Reranking** — pools up to 10 proposals per executed view in sampling order, deduplicates overlapping spans, verifies shortlisted proposals, and reranks candidates by Verifier-weighted in-window coverage while preserving predicted Grounder boundaries.
+- ⚡ **Training-Free Inference with Single-Question Two-Order Scoring** — reuses the frozen Qwen2-VL backbone and pretrained VideoMind role adapters (Grounder, Verifier, Answerer) with single-question symmetric two-order answer scoring across all four benchmarks.
 
 <p align="center">
   <img width="800" src="assets/architecture.svg">
   <br>
-  <i>Overview of the ActiveLook framework. In the visual path, ActiveLook runs the standard and high-temporal views and activates the high-spatial view (dashed arrows) when the question asks for fine visual details. The Verifier scores shortlisted proposals, and a weighted temporal support window guides the final selection. For valid video timestamps on CG-Bench, the time-assisted branch refines clip boundaries using local frame changes.</i>
+  <i>Overview of the ActiveLook inference framework. ActiveLook first checks for a valid explicit video timestamp and refines local boundaries along the orange branch when present. On the visual grounding route, it runs the standard and high-temporal views and adds the high-spatial view (dashed path) when a visual-detail term matches the question stem. Shortlisted proposals are verified and reranked by temporal support, and both routes pass the selected evidence clip to the two-order Answerer.</i>
 </p>
 
 ---
 
 ## 📊 Main Results
 
-All revised scores below use the unified **two-order answer scoring** protocol documented in [`docs/revision-evaluation.md`](docs/revision-evaluation.md). The single-pass `response` field from `infer_auto.py` alone does not reproduce these answer accuracies.
+All reported scores below use the unified **single-question symmetric two-order answer scoring** protocol (`revision/single_symmetric.py`) and unified explicit time-cue routing (`--revision combined`) documented in [`docs/revision-evaluation.md`](docs/revision-evaluation.md). The single-pass `response` field from `infer_auto.py` alone does not reproduce the two-order answer accuracies.
 
-| Model | CG-Bench mini (Acc / mIoU / R / A) | Video-MME (2,700) | MLVU Dev M-Avg (2,174) | LVBench (1,549) |
+| Model | CG-Bench mini (Long Acc. / mIoU / R / A) | Video-MME (2,700) | MLVU Dev M-Avg (2,174) | LVBench (1,549) |
 | :--- | :---: | :---: | :---: | :---: |
-| VideoMind-2B | 31.0 / 5.94 / 8.50 / 4.02 | 55.4 | 58.7 | 35.4 |
-| **ActiveLook-2B** | **34.50 / 8.47 / 12.47 / 5.95** | **56.93** | **59.54** | **37.77** |
-| VideoMind-7B | 38.4 / 7.10 / 9.93 / 4.67 | 58.2 | 64.4 | 40.8 |
-| **ActiveLook-7B** | **40.73 / 10.34 / 14.95 / 7.60** | **63.93** | **64.54** | **43.12** |
+| VideoMind-2B | 31.00 / 5.94 / 8.50 / 4.02 | 55.4 | 58.7 | 35.4 |
+| **ActiveLook-2B** | **34.97 / 8.47 / 12.47 / 6.11** | **57.04** | **59.06** | **40.87** |
+| VideoMind-7B | 38.40 / 7.10 / 9.93 / 4.67 | 58.2 | 64.4 | 40.8 |
+| **ActiveLook-7B** | **40.90 / 10.34 / 14.95 / 7.93** | **63.93** | **64.80** | **46.16** |
 
-> **Protocol Note:** The CG-Bench main result is **combined** (visual grounding on 2,882 questions + explicit-time localization on 118 timestamped questions), not a blind visual-only score. Without explicit-time cues, visual grounding alone achieves **7.21 mIoU** (2B) and **9.09 mIoU** (7B) across all 3,000 questions. Across 2,700 Video-MME questions, question-gated sampling reduces total views by **30.23%** (from 8,100 to 5,651) compared with fixed three-view sampling.
+> **Protocol Note:** Explicit time-cue parsing runs uniformly across all four benchmarks, matching **118** questions on CG-Bench mini, **6** on Video-MME, **0** on MLVU Dev, and **205** on LVBench; all remaining queries use visual grounding. On CG-Bench mini across all 3,000 questions, **visual grounding alone** reaches **34.10 / 7.21 / 10.58 / 5.24** (2B) and **40.20 / 9.09 / 13.03 / 7.01** (7B). Relative to fixed three-view sampling on visual-search queries, question-dependent view selection reduces requested Grounder views by **22.10%** on CG-Bench (2,882 visual queries), **30.23%** on Video-MME (2,694), **28.18%** on MLVU Dev (2,174), and **26.76%** on LVBench (1,344).
 
 ---
 
 ## 🆕 Key Innovation: Progressive Multi-Scale Active Perception
 
-The revised inference pipeline is implemented across [`videomind/eval/infer_auto.py`](videomind/eval/infer_auto.py) and [`revision/`](revision/).
+The inference pipeline is implemented across [`videomind/eval/infer_auto.py`](videomind/eval/infer_auto.py) and [`revision/`](revision/).
 
 ### Multi-Scale Grounding Views
 
 | View | FPS | Max Frames | Pixel Area per Frame | Usage |
 | :--- | ---: | ---: | :---: | :--- |
-| `standard` | 1.0 | 150 | 36–64 × 28² px | Required |
-| `high_temporal` | 1.5 | 200 | 32–56 × 28² px | Required |
+| `standard` | 1.0 | 150 | 36–64 × 28² px | Always active on visual route |
+| `high_temporal` | 1.5 | 200 | 32–56 × 28² px | Always active on visual route |
 | `high_spatial` | 0.8 | 120 | 48–80 × 28² px | On demand (`g(q) = 1`) |
 
-- **Standard** provides global temporal coverage across the video.
-- **High-temporal** increases frame rate and frame cap to capture short, transient actions.
-- **High-spatial** allocates more pixels per frame and is triggered only when the question calls for fine visual details.
+- **Standard** balances frame rate and spatial resolution for global scene context.
+- **High-temporal** trades per-frame pixel area for higher FPS and frame cap to recover brief actions and rapid transitions.
+- **High-spatial** allocates more pixels per frame at a lower frame cap to resolve small objects, clothing colors, logos, and on-screen text.
 
-### Question-Gated View Selection
+### Question-Dependent View Selection
 
-Implemented in [`revision/frozen.py`](revision/frozen.py). Before constructing visual inputs, ActiveLook checks whole-word visual-detail cues in the lowercased question stem before numbered options (`letter(s)`, `text`, `color`/`colour`, `wearing`, `written`, `word(s)`, `screen`, `sign`, `clothes`, `read`, `number`, `shape`, `image`, `logo`, `pattern`). This is a fixed lexical rule rather than a trained router; when no cue matches, both sampling and grounding for `high_spatial` are skipped.
+Implemented in [`revision/frozen.py`](revision/frozen.py). Across all four benchmarks, ActiveLook reads the lowercased question stem prior to answer options before decoding and checks whole-word matches against the same fixed lexicon of 18 visual-detail terms (`letter`, `letters`, `word`, `words`, `color`, `colour`, `text`, `written`, `screen`, `sign`, `read`, `shape`, `pattern`, `clothes`, `wearing`, `image`, `logo`, `number`). When no term matches (`g(q) = 0`), both frame decoding and Grounder inference for `high_spatial` are skipped.
 
 ### Cross-Scale Pooling & Temporal Support Reranking
 
-1. Up to **10** top proposals are collected per executed view in sampling order and deduplicated at `tIoU > 0.90` (keeping the higher Grounder score).
-2. The **Verifier** scores at most the first **20** retained intervals against the original question.
-3. A support window of length $w = \min\{T, 90, \max(32, 0.16T)\}$ seconds is aligned to candidate start, center, or end points and scored by Verifier-weighted proposal coverage.
-4. The final evidence clip maximizes $v_i + \sigma_v r_i(U^*)$ and retains its exact original boundaries.
+1. Up to **10** proposals are collected per executed view in Table I order (`standard`, `high_temporal`, then `high_spatial` when active) and deduplicated at `tIoU > 0.90` keeping the higher Grounder score.
+2. The **Verifier** evaluates at most the first **20** retained proposals in merged order with surrounding context (minimum 2 s duration extended by half on each side, clipped to $[0, T]$).
+3. Candidate support windows of duration $w = \min\{T, 90, \max(32, 0.16T)\}$ seconds are aligned to each verified proposal's start, midpoint, and end with window starts constrained to $[0, T - w]$.
+4. The final evidence interval maximizes $v_i + \sigma_v r_i(U^*)$ using one-sided in-window coverage $r_i(U^*) = |U^* \cap z_i| / \max\{|z_i|, 10^{-6}\}$, preserving its original Grounder boundaries.
 
-### Explicit Time Cues (CG-Bench)
+### Explicit Temporal Cue Refinement
 
-Implemented in [`revision/temporal.py`](revision/temporal.py). Under `--revision combined` on CG-Bench, valid absolute timestamps in the question stem (excluding `clock`, `timer`, `game time`, and `scoreboard`) initialize a power-of-two window at 3 fps (minimum 8 frames) and refine each boundary within half a radius using local RGB frame differences before passing the clip to the Answerer.
+Implemented in [`revision/temporal.py`](revision/temporal.py). Under `--revision combined`, valid time mentions within $[0, T]$ in the question stem (excluding clocks, timers, game time, and scoreboards) initialize a power-of-two window at 3 fps (minimum 8 frames) and refine each boundary independently within half a radius via local RGB frame differences before passing the refined clip directly to the Answerer.
 
-### Two-Order Answer Scoring
+### Single-Question Two-Order Answer Scoring
 
-Implemented in [`revision/answer_orders.py`](revision/answer_orders.py) and [`revision/uniform.py`](revision/uniform.py). The Answerer scores the same decoded clip twice—in original and reversed option orders—followed by leave-one-video-out position/order log-probability centering and top-two probability-gap weighting across one complete benchmark run.
+Implemented in [`revision/answer_orders.py`](revision/answer_orders.py) and [`revision/single_symmetric.py`](revision/single_symmetric.py). The Answerer scores the same decoded evidence clip twice, presenting answer options in original and reversed orders, and maps both probability vectors back to original option indices. For each pass $k \in \{1, 2\}$, ActiveLook weights log scores $s_{k,j} = \log\max(p_{k,j}, 10^{-20})$ by probability concentration $c_k = \sum_j p_{k,j}^2 - 1/K$ divided by log-score spread $d_k = \max(\bar{s}_k - \min_j s_{k,j}, 10^{-9})$ to obtain a provisional answer $y^*$, followed by a rank check in the larger-spread pass (selecting its top choice if $d_1 \neq d_2$ and at least two options receive strictly higher probability than $y^*$). Each prediction depends only on the two aligned passes of the current question and is invariant to swapping the two aligned distributions. See [`docs/revision-evaluation.md`](docs/revision-evaluation.md) for rule selection details and legacy version notes.
 
 ---
 
@@ -92,20 +92,21 @@ ActiveLook/
 ├── assets/
 │   └── architecture.svg       # Vector architecture diagram
 ├── docs/
-│   └── revision-evaluation.md # Evaluation protocol, metrics & release notes
+│   └── revision-evaluation.md # Full reproduction guide, protocol, metrics & version history
 ├── revision/
 │   ├── frozen.py              # ⭐ Question gate & temporal support reranking
-│   ├── temporal.py            # ⭐ Explicit timestamp parsing & edge refinement
+│   ├── temporal.py            # ⭐ Explicit timestamp parsing & frame-difference refinement
 │   ├── answer_orders.py       # ⭐ Two-order Answerer probability collection
-│   ├── uniform.py             # ⭐ Unified two-order calibration & prediction
+│   ├── single_symmetric.py    # ⭐ Current (R40) single-question symmetric two-order scorer
+│   ├── uniform.py             # Legacy (pre-R40) cross-video leave-one-video-out scorer
 │   ├── replay.py              # Paired localization replay on retained visual outputs
-│   └── test_revision.py       # Unit tests for revision rules
+│   └── test_revision.py       # Unit tests for all revision decision rules
 ├── videomind/
 │   ├── constants.py           # Role prompts (Planner, Grounder, Verifier, Answerer)
 │   ├── conversation.py        # Conversation utilities
 │   ├── dataset/               # Dataset loaders and preprocessors
 │   ├── eval/
-│   │   ├── infer_auto.py      # ⭐ Core: Original & revised multi-scale inference
+│   │   ├── infer_auto.py      # ⭐ Core: Original, visual, and combined multi-scale inference
 │   │   ├── eval_auto.py       # Evaluation metric computation
 │   │   ├── infer_qvhighlights.py
 │   │   └── eval_qvhighlights.py
@@ -129,7 +130,7 @@ ActiveLook/
 ### Prerequisites
 - Python ≥ 3.10
 - CUDA ≥ 11.8 (NVIDIA GPU) or supported Ascend NPU
-- PyTorch ≥ 2.0 (PyAV (`pip install av`) is additionally required for `--revision combined` on CG-Bench)
+- PyTorch ≥ 2.0 (PyAV (`pip install av`) is required for `--revision combined` 3 fps timestamp edge refinement)
 
 ### Install
 
@@ -137,7 +138,7 @@ ActiveLook/
 git clone https://github.com/xuan2915/ActiveLook.git
 cd ActiveLook
 pip install -r requirements.txt
-# Required only for --revision combined (CG-Bench 3 fps timestamp edge refinement)
+# Required for --revision combined (3 fps local frame-difference boundary refinement)
 pip install av
 ```
 
@@ -168,12 +169,12 @@ data/cgbench/videos_3fps_480_noaudio/<video_uid>.mp4
 
 ### Running Revised Inference
 
-Use `--revision combined` for CG-Bench and `--revision visual` for the visual ablation as well as `videomme`, `mlvu`, and `lvbench`. Keep different runs in separate output directories and use the same checkpoint for Grounder and Verifier. Note that these modes port the archived revision decision rules into the public runner; independent end-to-end GPU parity against the archived distributed jobs remains to be checked.
+Use `--revision combined` for the full unified pipeline across all four benchmarks (`cgbench`, `videomme`, `mlvu`, `lvbench`), and `--revision visual` for the visual-grounding-only ablation. Keep different runs in separate output directories and use the same checkpoint for Grounder and Verifier (with `--auto_planning` and `--auto_rephrasing` disabled).
 
 ```bash
 export PYTHONPATH="./:$PYTHONPATH"
 
-# CG-Bench combined mode (visual grounding + explicit time cues)
+# Full ActiveLook inference (unified time-cue refinement + question-gated visual grounding)
 python -m videomind.eval.infer_auto \
     --revision combined \
     --dataset cgbench \
@@ -182,7 +183,7 @@ python -m videomind.eval.infer_auto \
     --model_ver_path model_zoo/VideoMind-2B \
     --pred_path outputs/combined-2b
 
-# Visual-only mode (for CG-Bench ablation, videomme, mlvu, lvbench)
+# Visual-grounding-only ablation (e.g., CG-Bench visual-only or Video-MME)
 python -m videomind.eval.infer_auto \
     --revision visual \
     --dataset videomme \
@@ -191,13 +192,13 @@ python -m videomind.eval.infer_auto \
     --model_ver_path model_zoo/VideoMind-2B \
     --pred_path outputs/videomme-visual-2b
 
-# Run unit tests for the revision decision rules
+# Run unit tests for all revision decision rules (gate, time cues, reranking, symmetric scoring)
 python -m unittest revision.test_revision
 ```
 
 ### Running Original Agreement-Based Inference
 
-The legacy agreement-based mode remains the default (`--revision original`) for reproducing the earlier baseline:
+The earlier agreement-based mode remains available as `--revision original`:
 
 ```bash
 # Inspect commands without GPU/models
@@ -211,7 +212,7 @@ Key arguments for `videomind/eval/infer_auto.py`:
 
 | Argument | Description |
 | :--- | :--- |
-| `--revision` | Inference mode: `original` (default), `visual`, or `combined` (CG-Bench only) |
+| `--revision` | Inference mode: `original` (legacy), `visual` (visual grounding only), or `combined` (full ActiveLook) |
 | `--model_gnd_path` | Path to the Grounder model (required) |
 | `--model_ver_path` | Path to the Verifier model |
 | `--model_pla_path` | Path to the Planner model (`original` mode only) |
@@ -225,16 +226,16 @@ Key arguments for `videomind/eval/infer_auto.py`:
 
 ## 🔮 Evaluation
 
-After inference, compute standard benchmark metrics:
+After inference, compute standard localization and single-pass metrics:
 
 ```bash
 PYTHONPATH=. python videomind/eval/eval_auto.py outputs/combined-2b --dataset cgbench
 ```
 
-To apply the unified **two-order answer scoring** over a merged JSONL file collected via `revision.answer_orders.collect` for one complete benchmark and model (see [`docs/revision-evaluation.md`](docs/revision-evaluation.md) for schema details):
+To apply the current **single-question symmetric two-order scoring** (Section III-E) over a JSONL file collected via `revision.answer_orders.collect` (where `reversal_mapped_probs` is already aligned to the original option order; see [`docs/revision-evaluation.md`](docs/revision-evaluation.md) for schema details):
 
 ```bash
-python -m revision.uniform all_rows.jsonl > answers.jsonl
+python -m revision.single_symmetric all_rows.jsonl --expected 3000 > answers.jsonl
 ```
 
 For paired localization replay on retained visual predictions (the 2,882 non-timestamped CG-Bench questions):
