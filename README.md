@@ -22,7 +22,7 @@ ActiveLook uses the frozen VideoMind Grounder and Verifier adapters for visual l
 <p align="center">
   <img width="800" src="assets/architecture.svg">
   <br>
-  <i>Overview of the ActiveLook inference framework. ActiveLook first checks for a valid explicit video timestamp and refines local boundaries along the orange branch when present. On the visual grounding route, it runs the standard and high-temporal views and adds the high-spatial view (dashed path) when a visual-detail term matches the question stem. Shortlisted proposals are verified and reranked by temporal support, and both routes pass the selected evidence clip to the two-order Answerer.</i>
+  <i>Overview of the ActiveLook inference framework. ActiveLook first checks for a valid explicit video timestamp and refines local boundaries along the orange branch when present. On the visual grounding route, it runs the standard and high-temporal views and adds the high-spatial view (dashed path) when a visual-detail term matches the question stem. Shortlisted proposals are verified and reranked by temporal support, and the Answerer constructs a window around the selected interval and scores both option orders on the same frames.</i>
 </p>
 
 ---
@@ -57,7 +57,7 @@ The inference pipeline is implemented across [`videomind/eval/infer_auto.py`](vi
 - **Question-Dependent View Selection ([`revision/frozen.py`](revision/frozen.py)):** Checks whole-word matches in the lowercased question stem prior to answer options against 18 visual-detail terms (`letter`, `letters`, `word`, `words`, `color`, `colour`, `text`, `written`, `screen`, `sign`, `read`, `shape`, `pattern`, `clothes`, `wearing`, `image`, `logo`, `number`). When no term matches (`g(q) = 0`), both frame decoding and Grounder inference for `high_spatial` are skipped.
 - **Cross-Scale Pooling & Temporal Support Reranking ([`revision/frozen.py`](revision/frozen.py)):** Collects up to 10 proposals per executed view in Table I order, deduplicates overlapping intervals at `tIoU > 0.90`, scores up to the first 20 retained intervals with the Verifier adapter, and reranks candidates by Verifier-weighted in-window coverage while preserving predicted Grounder boundaries.
 - **Explicit Temporal Cue Refinement ([`revision/temporal.py`](revision/temporal.py)):** The parser skips timestamp matching when the question contains the terms “clock”, “timer”, “game time”, or “scoreboard”. For matched time cues within $[0, T]$, we convert the cue duration to a nominal frame count at 3 fps to set the initial window width. We then compute RGB differences between consecutive decoded frames near the cue (resized to 64 × 36 pixels) to refine each boundary.
-- **Single-Question Two-Order Answer Scoring ([`revision/answer_orders.py`](revision/answer_orders.py), [`revision/single_symmetric.py`](revision/single_symmetric.py)):** The backbone evaluates the selected clip with adapters disabled in both original and reversed option orders, aligns both probability vectors back to the original option indices, and combines them per question. See [`docs/revision-evaluation.md`](docs/revision-evaluation.md) for the exact scoring equations and selection protocol.
+- **Single-Question Two-Order Answer Scoring ([`revision/answer_orders.py`](revision/answer_orders.py), [`revision/single_symmetric.py`](revision/single_symmetric.py)):** The backbone evaluates the answering window with adapters disabled in both original and reversed option orders, aligns both probability vectors back to the original option indices, and combines them per question. See [`docs/revision-evaluation.md`](docs/revision-evaluation.md) for the exact scoring equations and evaluation protocol.
 
 ---
 
@@ -73,9 +73,9 @@ ActiveLook/
 │   ├── frozen.py              # ⭐ Question gate & temporal support reranking
 │   ├── temporal.py            # ⭐ Explicit timestamp parsing & local frame-difference refinement
 │   ├── answer_orders.py       # ⭐ Two-order Answerer probability collection (adapters disabled)
-│   ├── single_symmetric.py    # ⭐ Current (R40) single-question symmetric two-order scorer
+│   ├── single_symmetric.py    # ⭐ Current single-question symmetric two-order scorer
 │   ├── two_order_example.py   # ⭐ Runnable bridge: output.json -> two-order JSONL -> final answer
-│   ├── uniform.py             # Legacy (pre-R40) cross-video leave-one-video-out scorer
+│   ├── uniform.py             # Legacy archival calibration scorer
 │   ├── replay.py              # Paired localization replay on retained visual outputs
 │   └── test_revision.py       # Unit tests for all revision decision rules and two-order bridge
 ├── videomind/

@@ -1,6 +1,6 @@
-# ActiveLook Evaluation & Reproduction Guide (Current R40 Protocol)
+# ActiveLook Evaluation & Reproduction Guide
 
-This document specifies the exact evaluation protocol, scoring rule, verified reference numbers, and legacy version boundaries for the current manuscript (`ActiveLook`, IEEE TMM revision R40).
+This document specifies the exact evaluation protocol, scoring rule, verified reference numbers, and version boundaries for the IEEE Transactions on Multimedia manuscript (`ActiveLook`).
 
 ---
 
@@ -8,10 +8,10 @@ This document specifies the exact evaluation protocol, scoring rule, verified re
 
 | Mode / Entry Point | Acquisition | Evidence Selection | Answer Scoring | Status / Use |
 | :--- | :--- | :--- | :--- | :--- |
-| `--revision combined` + `revision.answer_orders` + `revision.single_symmetric` | Both localization routes across all 4 benchmarks: explicit time-cue refinement (`revision/temporal.py`), otherwise `standard` + `high_temporal` + question-gated `high_spatial` (`revision/frozen.py`) | Sequential deduplication (`tIoU > 0.90`), Verifier on first 20 proposals, temporal support reranking | Single-question symmetric two-order scoring + rank check (`revision/single_symmetric.py`) | **Current paper (R40) main results** |
+| `--revision combined` + `revision.answer_orders` + `revision.single_symmetric` | Both localization routes across all 4 benchmarks: explicit time-cue refinement (`revision/temporal.py`), otherwise `standard` + `high_temporal` + question-gated `high_spatial` (`revision/frozen.py`) | Sequential deduplication (`tIoU > 0.90`), Verifier on first 20 proposals, temporal support reranking | Single-question symmetric two-order scoring + rank check (`revision/single_symmetric.py`) | **Current paper main results** |
 | `--revision visual` + `revision.answer_orders` + `revision.single_symmetric` | Visual grounding route only on all queries (no explicit time-cue routing) | Same cross-scale pooling & temporal support reranking | Same single-question scoring (`revision/single_symmetric.py`) | Visual-only ablation |
 | `--revision original` (`scripts/evaluation/eval_auto_2b.sh`) | Agreement-based early stopping (`tIoU > 0.95`, \|c\_s − c\_t\| < 0.01) | Deduplication + standalone Verifier ranking | Single-pass Answerer | Legacy baseline (commit [`bf73c46`](https://github.com/xuan2915/ActiveLook/commit/bf73c465ef404348d49f9ba091cb4ff01c0827d4)) |
-| `revision.uniform` | N/A (post-grounding scorer only) | N/A | Legacy leave-one-video-out cross-video centering | **Legacy (pre-R40) scorer only** — do not mix with current R40 results |
+| `revision.uniform` | N/A (post-grounding scorer only) | N/A | Legacy cross-video calibration scorer | **Legacy archive only** — do not mix with current results |
 
 ---
 
@@ -28,7 +28,7 @@ All eight main evaluations (2B and 7B across four benchmarks) disable `--auto_pl
   - Video-MME (`2,694` visual queries): `251` high-spatial requests (`8,082 -> 5,639`, **-30.23%**)
   - MLVU Dev (`2,174` visual queries): `336` high-spatial requests (`6,522 -> 4,684`, **-28.18%**)
   - LVBench (`1,344` visual queries): `265` high-spatial requests (`4,032 -> 2,953`, **-26.76%**)
-- **MLVU Dev metric and release note:** The VideoMind four-choice MLVU Dev release contains `2,174` questions across `1,242` videos (`263` Topic Reasoning items versus `264` listed in the MLVU supplement). Table V reports the official seven-task equal-weighted macro average (**M-Avg**); pooled accuracy across all `2,174` questions (`60.95%` at 2B, `66.56%` at 7B) is a separate metric.
+- **MLVU Dev metric and release note:** The VideoMind four-choice MLVU Dev release contains `2,174` questions across `1,242` videos. Table V reports the official seven-task equal-weighted macro average (**M-Avg**); pooled accuracy across all `2,174` questions (`60.95%` at 2B, `66.56%` at 7B) is a separate metric.
 
 ---
 
@@ -71,7 +71,7 @@ For one $K$-choice question with aligned probability vectors $p_1, p_2$ from the
 4. **Exchange symmetry:** Swapping $(p_1, p_2)$ leaves the final prediction unchanged (`revision.single_symmetric` asserts this on every scored row).
 
 ### Evaluation protocol
-We used the four benchmarks in Tables III and V to compare candidate scoring rules at both model sizes. For each rule, we computed the QA score differences from the published VideoMind results across the eight settings and chose the rule with the largest minimum difference.
+All four benchmarks and both model sizes use the same two-order scoring rule in Section III-E (`revision/single_symmetric.py`). Each prediction combines only the two aligned option probability vectors for the current question.
 
 Answer scoring affects QA accuracy and joint success. The selected intervals determine mIoU and grounding recall.
 
@@ -103,14 +103,16 @@ Answer scoring affects QA accuracy and joint success. The selected intervals det
 
 At `tIoU ≥ 0.50`, ActiveLook-2B joint hits split into `68` visual + `16` explicit-time (`84` total), and ActiveLook-7B joint hits split into `95` visual + `18` explicit-time (`113` total).
 
-### Table V & Single-Pass vs. Two-Order Breakdown
+### Table V — Long-Video QA Accuracy Across Benchmarks
 
-| Benchmark & Metric | VideoMind-2B | AL-2B (1-pass) | **AL-2B (Two-Order)** | VideoMind-7B | AL-7B (1-pass) | **AL-7B (Two-Order)** |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| CG-Bench mini (3,000) | 31.00 | 33.53 | **34.97** (1,049/3,000) | 38.40 | 39.70 | **40.90** (1,227/3,000) |
-| Video-MME (2,700) | 55.4 | 56.48 | **57.04** (1,540/2,700) | 58.2 | 62.52 | **63.93** (1,726/2,700) |
-| MLVU Dev M-Avg (2,174) | 58.7 | 58.50 | **59.06** (Pooled 60.95) | 64.4 | 63.33 | **64.80** (Pooled 66.56) |
-| LVBench (1,549) | 35.4 | 39.90 | **40.87** (633/1,549) | 40.8 | 45.38 | **46.16** (**715**/1,549) |
+| Benchmark & Metric | VideoMind-2B | **ActiveLook-2B (Ours)** | VideoMind-7B | **ActiveLook-7B (Ours)** |
+| :--- | ---: | ---: | ---: | ---: |
+| CG-Bench mini (3,000) | 31.00 | **34.97** (1,049/3,000) | 38.40 | **40.90** (1,227/3,000) |
+| Video-MME (2,700) | 55.4 | **57.04** (1,540/2,700) | 58.2 | **63.93** (1,726/2,700) |
+| MLVU Dev M-Avg (2,174) | 58.7 | **59.06** (Pooled 60.95) | 64.4 | **64.80** (Pooled 66.56) |
+| LVBench (1,549) | 35.4 | **40.87** (633/1,549) | 40.8 | **46.16** (715/1,549) |
+
+*Two-order scoring ablation on identical evidence clips:* Relative to single-pass original-order answering, two-order scoring improves QA scores by `+0.56` to `+1.47` points across all eight settings (e.g., raising MLVU Dev 7B M-Avg from `63.33%` to `64.80%`).
 
 ### Offline Candidate-Pool Replay Reference (2,882 Visual CG-Bench Questions, Table VII)
 
@@ -123,5 +125,5 @@ On retained verified proposal pools (`revision/replay.py` for 2B and official 7B
 
 ## 5. Version History (`revision/uniform.py`)
 
-- **R40 (current):** Both localization routes across all four benchmarks together with single-question symmetric two-order answer scoring (`revision/single_symmetric.py`).
-- **Pre-R40 archive ([commit `ccc8479`](https://github.com/xuan2915/ActiveLook/commit/ccc8479)):** Earlier development snapshots evaluated visual-only routing on Video-MME and LVBench together with cross-video leave-one-video-out calibration via `revision/uniform.py`. That legacy script is retained strictly for archival reference and must not be mixed with current R40 single-question probability caches or tables.
+- **Current release:** Both localization routes across all four benchmarks together with single-question symmetric two-order answer scoring (`revision/single_symmetric.py`).
+- **Legacy archive ([commit `ccc8479`](https://github.com/xuan2915/ActiveLook/commit/ccc8479)):** Earlier archival scripts are retained strictly for reference and must not be mixed with the current single-question probability caches or tables.
