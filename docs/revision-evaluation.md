@@ -71,7 +71,7 @@ For one $K$-choice question with aligned probability vectors $p_1, p_2$ from the
 4. **Exchange symmetry:** Swapping $(p_1, p_2)$ leaves the final prediction unchanged (`revision.single_symmetric` asserts this on every scored row).
 
 ### Evaluation protocol
-All four benchmarks and both model sizes use the same two-order scoring rule in Section III-E (`revision/single_symmetric.py`). Each prediction combines only the two aligned option probability vectors for the current question.
+Results from all four benchmarks at both model sizes informed the choice of a shared scoring rule. Section III-E describes the rule implemented in `revision/single_symmetric.py`. At inference, each prediction uses only the two aligned option probability vectors for the current question.
 
 Answer scoring affects QA accuracy and joint success. The selected intervals determine mIoU and grounding recall.
 
@@ -103,7 +103,7 @@ Answer scoring affects QA accuracy and joint success. The selected intervals det
 
 At `tIoU ≥ 0.50`, ActiveLook-2B joint hits split into `68` visual + `16` explicit-time (`84` total), and ActiveLook-7B joint hits split into `95` visual + `18` explicit-time (`113` total).
 
-### Table V — Long-Video QA Accuracy Across Benchmarks
+### Answer scores from Tables III and V
 
 | Benchmark & Metric | VideoMind-2B | **ActiveLook-2B (Ours)** | VideoMind-7B | **ActiveLook-7B (Ours)** |
 | :--- | ---: | ---: | ---: | ---: |
@@ -112,7 +112,16 @@ At `tIoU ≥ 0.50`, ActiveLook-2B joint hits split into `68` visual + `16` expli
 | MLVU Dev M-Avg (2,174) | 58.7 | **59.06** (Pooled 60.95) | 64.4 | **64.80** (Pooled 66.56) |
 | LVBench (1,549) | 35.4 | **40.87** (633/1,549) | 40.8 | **46.16** (715/1,549) |
 
-*Two-order scoring ablation on identical evidence clips:* Relative to single-pass original-order answering, two-order scoring improves QA scores by `+0.56` to `+1.47` points across all eight settings (e.g., raising MLVU Dev 7B M-Avg from `63.33%` to `64.80%`).
+### Effect of answer scoring
+
+Both columns for each model use the same evidence clips. Single pass uses the original option order. Two orders combine the original and reversed orders after alignment. MLVU uses the mean of seven task accuracies. The other benchmarks use overall accuracy.
+
+| Benchmark | 2B single pass | 2B two orders | 7B single pass | 7B two orders |
+| :--- | ---: | ---: | ---: | ---: |
+| CG-Bench mini | 33.53 | 34.97 | 39.70 | 40.90 |
+| Video-MME | 56.48 | 57.04 | 62.52 | 63.93 |
+| MLVU Dev | 58.50 | 59.06 | 63.33 | 64.80 |
+| LVBench | 39.90 | 40.87 | 45.38 | 46.16 |
 
 ### Offline Candidate-Pool Replay Reference (2,882 Visual CG-Bench Questions, Table VII)
 
